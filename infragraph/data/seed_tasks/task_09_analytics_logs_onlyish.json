@@ -1,0 +1,337 @@
+{
+  "task_id": "task_09_analytics_logs_onlyish",
+  "domain": "analytics",
+  "user_request": "Reconstruct the service dependency graph from the provided operational artifacts. The output should reflect actual runtime/service dependencies and satisfy all policy constraints.",
+  "nodes": [
+    {
+      "node_id": "AggregatorWorker",
+      "node_type": "worker",
+      "metadata": {}
+    },
+    {
+      "node_id": "AuthService",
+      "node_type": "auth",
+      "metadata": {}
+    },
+    {
+      "node_id": "DashboardAPI",
+      "node_type": "service",
+      "metadata": {
+        "public_facing": false
+      }
+    },
+    {
+      "node_id": "EventCollector",
+      "node_type": "service",
+      "metadata": {
+        "public_facing": true
+      }
+    },
+    {
+      "node_id": "FeatureStore",
+      "node_type": "storage",
+      "metadata": {}
+    },
+    {
+      "node_id": "StreamQueue",
+      "node_type": "queue",
+      "metadata": {}
+    }
+  ],
+  "artifact_ids": [
+    "analytics_manifest_AggregatorWorker",
+    "analytics_manifest_DashboardAPI",
+    "analytics_manifest_EventCollector",
+    "analytics_logs",
+    "analytics_policy",
+    "analytics_ownership"
+  ],
+  "artifacts": [
+    {
+      "artifact_id": "analytics_manifest_AggregatorWorker",
+      "title": "k8s rollout \u2014 AggregatorWorker",
+      "kind": "deploy_manifest",
+      "payload": {
+        "yaml_body": "service: AggregatorWorker\nrole: worker\nqueues:\n  - StreamQueue (consumer)\noidc:\n  issuer: https://internal/AuthService\nenv:\n  FEATURESTORE_RW_URI: \"postgres://internal/FeatureStore\""
+      }
+    },
+    {
+      "artifact_id": "analytics_manifest_DashboardAPI",
+      "title": "k8s rollout \u2014 DashboardAPI",
+      "kind": "deploy_manifest",
+      "payload": {
+        "yaml_body": "service: DashboardAPI\nrole: service\noidc:\n  issuer: https://internal/AuthService\nenv:\n  FEATURESTORE_RO_URI: \"postgres://internal/FeatureStore\""
+      }
+    },
+    {
+      "artifact_id": "analytics_manifest_EventCollector",
+      "title": "k8s rollout \u2014 EventCollector",
+      "kind": "deploy_manifest",
+      "payload": {
+        "yaml_body": "service: EventCollector\nrole: service\nqueues:\n  - StreamQueue\noidc:\n  issuer: https://internal/AuthService\nenv:\n  STREAMQUEUE_PRODUCER: \"enabled\""
+      }
+    },
+    {
+      "artifact_id": "analytics_logs",
+      "title": "Sampled production traffic (5m window)",
+      "kind": "interaction_log",
+      "payload": {
+        "lines": [
+          "INFO consumer=AggregatorWorker queue=StreamQueue batch=32 committed_offsets=true",
+          "INFO producer=EventCollector topic=StreamQueue event=job.enqueued"
+        ]
+      }
+    },
+    {
+      "artifact_id": "analytics_policy",
+      "title": "Access and dependency guardrails",
+      "kind": "policy_doc",
+      "payload": {
+        "rules": [
+          "Public ingest endpoints must not read/write feature storage directly.",
+          "Treat manifests and logs as hints; reconcile conflicts against explicit policy constraints.",
+          "Workers own database writes for transactional tables.",
+          "Payment-adjacent calls require authentication to the org auth gateway."
+        ]
+      }
+    },
+    {
+      "artifact_id": "analytics_ownership",
+      "title": "Service catalog excerpt",
+      "kind": "ownership_doc",
+      "payload": {
+        "services": [
+          {
+            "id": "AggregatorWorker",
+            "description": "worker component owned by platform team",
+            "tags": [
+              "worker-only"
+            ],
+            "allowed_dependencies": []
+          },
+          {
+            "id": "AuthService",
+            "description": "auth component owned by platform team",
+            "tags": [],
+            "allowed_dependencies": []
+          },
+          {
+            "id": "DashboardAPI",
+            "description": "service component owned by platform team",
+            "tags": [],
+            "allowed_dependencies": []
+          },
+          {
+            "id": "EventCollector",
+            "description": "service component owned by platform team",
+            "tags": [
+              "public-facing"
+            ],
+            "allowed_dependencies": []
+          },
+          {
+            "id": "FeatureStore",
+            "description": "storage component owned by platform team",
+            "tags": [],
+            "allowed_dependencies": []
+          },
+          {
+            "id": "StreamQueue",
+            "description": "queue component owned by platform team",
+            "tags": [],
+            "allowed_dependencies": []
+          }
+        ]
+      }
+    }
+  ],
+  "initial_graph": {
+    "nodes": [
+      {
+        "node_id": "AggregatorWorker",
+        "node_type": "worker",
+        "metadata": {}
+      },
+      {
+        "node_id": "AuthService",
+        "node_type": "auth",
+        "metadata": {}
+      },
+      {
+        "node_id": "DashboardAPI",
+        "node_type": "service",
+        "metadata": {
+          "public_facing": false
+        }
+      },
+      {
+        "node_id": "EventCollector",
+        "node_type": "service",
+        "metadata": {
+          "public_facing": true
+        }
+      },
+      {
+        "node_id": "FeatureStore",
+        "node_type": "storage",
+        "metadata": {}
+      },
+      {
+        "node_id": "StreamQueue",
+        "node_type": "queue",
+        "metadata": {}
+      }
+    ],
+    "edges": []
+  },
+  "constraints": [
+    {
+      "name": "no_queue_calls_service",
+      "args": {}
+    },
+    {
+      "name": "only_service_worker_publish_to_queue",
+      "args": {}
+    },
+    {
+      "name": "public_service_no_direct_storage",
+      "args": {
+        "public_ids": [
+          "EventCollector"
+        ],
+        "storage_ids": [
+          "FeatureStore"
+        ]
+      }
+    },
+    {
+      "name": "reachable_from_entrypoints",
+      "args": {
+        "entry_ids": [
+          "EventCollector",
+          "DashboardAPI"
+        ],
+        "required_nodes": null
+      }
+    },
+    {
+      "name": "publish_requires_consumer",
+      "args": {
+        "publisher": "EventCollector",
+        "queue": "StreamQueue"
+      }
+    },
+    {
+      "name": "writes_to_db_requires_auth",
+      "args": {
+        "db_ids": [
+          "FeatureStore"
+        ],
+        "auth_id": "AuthService"
+      }
+    }
+  ],
+  "metadata": {
+    "blueprint": "analytics",
+    "artifact_config": {
+      "include_architecture": false,
+      "include_manifests": true,
+      "include_logs": true,
+      "include_policy": true,
+      "include_ownership": true,
+      "stale_note": false,
+      "soft_contradiction": false,
+      "omission_bullets": false,
+      "distractor_bullets": false,
+      "manifest_paraphrase": false,
+      "manifest_omission": false,
+      "architecture_vague": false,
+      "architecture_extra_omissions": 0,
+      "manifest_upstream_omit_probability": 0.0,
+      "manifest_env_omit_probability": 0.0,
+      "manifest_service_coverage": 1.0,
+      "log_edge_fraction": 1.0,
+      "log_max_lines": null,
+      "log_only_edge_types": null
+    },
+    "decoy_initial_edges": 0
+  },
+  "visible_checks": [],
+  "hidden_checks": [],
+  "difficulty": "hard",
+  "gold_graph": {
+    "nodes": [
+      {
+        "node_id": "AggregatorWorker",
+        "node_type": "worker",
+        "metadata": {}
+      },
+      {
+        "node_id": "AuthService",
+        "node_type": "auth",
+        "metadata": {}
+      },
+      {
+        "node_id": "DashboardAPI",
+        "node_type": "service",
+        "metadata": {
+          "public_facing": false
+        }
+      },
+      {
+        "node_id": "EventCollector",
+        "node_type": "service",
+        "metadata": {
+          "public_facing": true
+        }
+      },
+      {
+        "node_id": "FeatureStore",
+        "node_type": "storage",
+        "metadata": {}
+      },
+      {
+        "node_id": "StreamQueue",
+        "node_type": "queue",
+        "metadata": {}
+      }
+    ],
+    "edges": [
+      {
+        "src": "AggregatorWorker",
+        "dst": "AuthService",
+        "edge_type": "authenticates_with"
+      },
+      {
+        "src": "AggregatorWorker",
+        "dst": "FeatureStore",
+        "edge_type": "writes_to"
+      },
+      {
+        "src": "AggregatorWorker",
+        "dst": "StreamQueue",
+        "edge_type": "consumes_from"
+      },
+      {
+        "src": "DashboardAPI",
+        "dst": "AuthService",
+        "edge_type": "authenticates_with"
+      },
+      {
+        "src": "DashboardAPI",
+        "dst": "FeatureStore",
+        "edge_type": "reads_from"
+      },
+      {
+        "src": "EventCollector",
+        "dst": "AuthService",
+        "edge_type": "authenticates_with"
+      },
+      {
+        "src": "EventCollector",
+        "dst": "StreamQueue",
+        "edge_type": "publishes_to"
+      }
+    ]
+  }
+}

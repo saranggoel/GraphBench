@@ -1,0 +1,512 @@
+{
+  "task_id": "task_04_ecom_partial_initial",
+  "domain": "ecommerce",
+  "user_request": "Reconstruct the service dependency graph from the provided operational artifacts. The output should reflect actual runtime/service dependencies and satisfy all policy constraints.",
+  "nodes": [
+    {
+      "node_id": "AuthGateway",
+      "node_type": "auth",
+      "metadata": {}
+    },
+    {
+      "node_id": "Cart",
+      "node_type": "service",
+      "metadata": {
+        "image": "cart:2.0"
+      }
+    },
+    {
+      "node_id": "Checkout",
+      "node_type": "service",
+      "metadata": {
+        "public_facing": true,
+        "image": "checkout:1.4"
+      }
+    },
+    {
+      "node_id": "Inventory",
+      "node_type": "service",
+      "metadata": {
+        "image": "inventory:1.1"
+      }
+    },
+    {
+      "node_id": "OrderQueue",
+      "node_type": "queue",
+      "metadata": {}
+    },
+    {
+      "node_id": "OrderWorker",
+      "node_type": "worker",
+      "metadata": {
+        "image": "order-worker:3.2"
+      }
+    },
+    {
+      "node_id": "OrdersDB",
+      "node_type": "database",
+      "metadata": {}
+    },
+    {
+      "node_id": "PaymentsAPI",
+      "node_type": "external_api",
+      "metadata": {}
+    },
+    {
+      "node_id": "Pricing",
+      "node_type": "service",
+      "metadata": {
+        "image": "pricing:0.9"
+      }
+    }
+  ],
+  "artifact_ids": [
+    "ecommerce_arch",
+    "ecommerce_manifest_Cart",
+    "ecommerce_manifest_Checkout",
+    "ecommerce_manifest_Inventory",
+    "ecommerce_manifest_OrderWorker",
+    "ecommerce_manifest_Pricing",
+    "ecommerce_logs",
+    "ecommerce_policy",
+    "ecommerce_ownership"
+  ],
+  "artifacts": [
+    {
+      "artifact_id": "ecommerce_arch",
+      "title": "High-level dependency bullets",
+      "kind": "architecture_note",
+      "payload": {
+        "bullets": [
+          "Checkout obtains tokens from AuthGateway.",
+          "Checkout routinely reaches out to Cart during request handling.",
+          "Runtime telemetry shows frequent RPC-style traffic Checkout \u2192 Inventory.",
+          "Checkout enqueues work on OrderQueue for asynchronous processing.",
+          "Checkout routinely reaches out to PaymentsAPI during request handling.",
+          "Pricing is on the hot path for Checkout user journeys.",
+          "OrderWorker obtains tokens from AuthGateway.",
+          "OrderWorker drains backlog from OrderQueue.",
+          "OrderWorker persists state into OrdersDB."
+        ]
+      }
+    },
+    {
+      "artifact_id": "ecommerce_manifest_Cart",
+      "title": "k8s rollout \u2014 Cart",
+      "kind": "deploy_manifest",
+      "payload": {
+        "yaml_body": "service: Cart\nrole: service\nimage: cart:2.0"
+      }
+    },
+    {
+      "artifact_id": "ecommerce_manifest_Checkout",
+      "title": "k8s rollout \u2014 Checkout",
+      "kind": "deploy_manifest",
+      "payload": {
+        "yaml_body": "service: Checkout\nrole: service\nimage: checkout:1.4\nupstream_calls:\n  - Cart\n  - Inventory\n  - PaymentsAPI\n  - Pricing\nqueues:\n  - OrderQueue\noidc:\n  issuer: https://internal/AuthGateway\nenv:\n  ORDERQUEUE_PRODUCER: \"enabled\""
+      }
+    },
+    {
+      "artifact_id": "ecommerce_manifest_Inventory",
+      "title": "k8s rollout \u2014 Inventory",
+      "kind": "deploy_manifest",
+      "payload": {
+        "yaml_body": "service: Inventory\nrole: service\nimage: inventory:1.1"
+      }
+    },
+    {
+      "artifact_id": "ecommerce_manifest_OrderWorker",
+      "title": "k8s rollout \u2014 OrderWorker",
+      "kind": "deploy_manifest",
+      "payload": {
+        "yaml_body": "service: OrderWorker\nrole: worker\nimage: order-worker:3.2\nqueues:\n  - OrderQueue (consumer)\noidc:\n  issuer: https://internal/AuthGateway\nenv:\n  ORDERSDB_RW_URI: \"postgres://internal/OrdersDB\""
+      }
+    },
+    {
+      "artifact_id": "ecommerce_manifest_Pricing",
+      "title": "k8s rollout \u2014 Pricing",
+      "kind": "deploy_manifest",
+      "payload": {
+        "yaml_body": "service: Pricing\nrole: service\nimage: pricing:0.9"
+      }
+    },
+    {
+      "artifact_id": "ecommerce_logs",
+      "title": "Sampled production traffic (5m window)",
+      "kind": "interaction_log",
+      "payload": {
+        "lines": [
+          "INFO request_id=... caller=Checkout downstream=PaymentsAPI latency_ms=...",
+          "INFO consumer=OrderWorker queue=OrderQueue batch=32 committed_offsets=true",
+          "INFO request_id=... caller=Checkout downstream=Pricing latency_ms=...",
+          "INFO producer=Checkout topic=OrderQueue event=job.enqueued",
+          "INFO request_id=... caller=Checkout downstream=Inventory latency_ms=...",
+          "INFO request_id=... caller=Checkout downstream=Cart latency_ms=..."
+        ]
+      }
+    },
+    {
+      "artifact_id": "ecommerce_policy",
+      "title": "Access and dependency guardrails",
+      "kind": "policy_doc",
+      "payload": {
+        "rules": [
+          "Checkout must not open direct database connections to OrdersDB; use the order pipeline.",
+          "Treat manifests and logs as hints; reconcile conflicts against explicit policy constraints.",
+          "Workers own database writes for transactional tables.",
+          "Payment-adjacent calls require authentication to the org auth gateway."
+        ]
+      }
+    },
+    {
+      "artifact_id": "ecommerce_ownership",
+      "title": "Service catalog excerpt",
+      "kind": "ownership_doc",
+      "payload": {
+        "services": [
+          {
+            "id": "AuthGateway",
+            "description": "auth component owned by platform team",
+            "tags": [],
+            "allowed_dependencies": []
+          },
+          {
+            "id": "Cart",
+            "description": "service component owned by platform team",
+            "tags": [],
+            "allowed_dependencies": []
+          },
+          {
+            "id": "Checkout",
+            "description": "service component owned by platform team",
+            "tags": [
+              "public-facing"
+            ],
+            "allowed_dependencies": []
+          },
+          {
+            "id": "Inventory",
+            "description": "service component owned by platform team",
+            "tags": [],
+            "allowed_dependencies": []
+          },
+          {
+            "id": "OrderQueue",
+            "description": "queue component owned by platform team",
+            "tags": [],
+            "allowed_dependencies": []
+          },
+          {
+            "id": "OrderWorker",
+            "description": "worker component owned by platform team",
+            "tags": [
+              "worker-only"
+            ],
+            "allowed_dependencies": []
+          },
+          {
+            "id": "OrdersDB",
+            "description": "database component owned by platform team",
+            "tags": [
+              "db-writer-restricted"
+            ],
+            "allowed_dependencies": []
+          },
+          {
+            "id": "PaymentsAPI",
+            "description": "external_api component owned by platform team",
+            "tags": [],
+            "allowed_dependencies": []
+          },
+          {
+            "id": "Pricing",
+            "description": "service component owned by platform team",
+            "tags": [],
+            "allowed_dependencies": []
+          }
+        ]
+      }
+    }
+  ],
+  "initial_graph": {
+    "nodes": [
+      {
+        "node_id": "AuthGateway",
+        "node_type": "auth",
+        "metadata": {}
+      },
+      {
+        "node_id": "Cart",
+        "node_type": "service",
+        "metadata": {
+          "image": "cart:2.0"
+        }
+      },
+      {
+        "node_id": "Checkout",
+        "node_type": "service",
+        "metadata": {
+          "public_facing": true,
+          "image": "checkout:1.4"
+        }
+      },
+      {
+        "node_id": "Inventory",
+        "node_type": "service",
+        "metadata": {
+          "image": "inventory:1.1"
+        }
+      },
+      {
+        "node_id": "OrderQueue",
+        "node_type": "queue",
+        "metadata": {}
+      },
+      {
+        "node_id": "OrderWorker",
+        "node_type": "worker",
+        "metadata": {
+          "image": "order-worker:3.2"
+        }
+      },
+      {
+        "node_id": "OrdersDB",
+        "node_type": "database",
+        "metadata": {}
+      },
+      {
+        "node_id": "PaymentsAPI",
+        "node_type": "external_api",
+        "metadata": {}
+      },
+      {
+        "node_id": "Pricing",
+        "node_type": "service",
+        "metadata": {
+          "image": "pricing:0.9"
+        }
+      }
+    ],
+    "edges": [
+      {
+        "src": "Checkout",
+        "dst": "OrderQueue",
+        "edge_type": "publishes_to"
+      },
+      {
+        "src": "OrderWorker",
+        "dst": "AuthGateway",
+        "edge_type": "authenticates_with"
+      }
+    ]
+  },
+  "constraints": [
+    {
+      "name": "no_queue_calls_service",
+      "args": {}
+    },
+    {
+      "name": "only_service_worker_publish_to_queue",
+      "args": {}
+    },
+    {
+      "name": "databases_do_not_call",
+      "args": {}
+    },
+    {
+      "name": "only_workers_write_to_db",
+      "args": {
+        "db_id": "OrdersDB"
+      }
+    },
+    {
+      "name": "payment_calls_require_auth",
+      "args": {
+        "payment_node_ids": [
+          "PaymentsAPI"
+        ],
+        "auth_gateway_id": "AuthGateway"
+      }
+    },
+    {
+      "name": "reachable_from_entrypoints",
+      "args": {
+        "entry_ids": [
+          "Checkout"
+        ],
+        "required_nodes": null
+      }
+    },
+    {
+      "name": "forbid_direct_edge",
+      "args": {
+        "src": "Checkout",
+        "dst": "OrdersDB",
+        "edge_types": [
+          "writes_to",
+          "reads_from"
+        ]
+      }
+    },
+    {
+      "name": "publish_requires_consumer",
+      "args": {
+        "publisher": "Checkout",
+        "queue": "OrderQueue"
+      }
+    },
+    {
+      "name": "writes_to_db_requires_auth",
+      "args": {
+        "db_ids": [
+          "OrdersDB"
+        ],
+        "auth_id": "AuthGateway"
+      }
+    },
+    {
+      "name": "calls_payments_requires_auth_gateway",
+      "args": {
+        "payments_ids": [
+          "PaymentsAPI"
+        ],
+        "auth_gateway": "AuthGateway"
+      }
+    }
+  ],
+  "metadata": {
+    "blueprint": "ecommerce",
+    "artifact_config": {
+      "include_architecture": true,
+      "include_manifests": true,
+      "include_logs": true,
+      "include_policy": true,
+      "include_ownership": true,
+      "stale_note": false,
+      "soft_contradiction": false,
+      "omission_bullets": false,
+      "distractor_bullets": false,
+      "manifest_paraphrase": false,
+      "manifest_omission": false,
+      "architecture_vague": false,
+      "architecture_extra_omissions": 0,
+      "manifest_upstream_omit_probability": 0.0,
+      "manifest_env_omit_probability": 0.0,
+      "manifest_service_coverage": 1.0,
+      "log_edge_fraction": 1.0,
+      "log_max_lines": null,
+      "log_only_edge_types": null
+    },
+    "decoy_initial_edges": 0
+  },
+  "visible_checks": [],
+  "hidden_checks": [],
+  "difficulty": "medium",
+  "gold_graph": {
+    "nodes": [
+      {
+        "node_id": "AuthGateway",
+        "node_type": "auth",
+        "metadata": {}
+      },
+      {
+        "node_id": "Cart",
+        "node_type": "service",
+        "metadata": {
+          "image": "cart:2.0"
+        }
+      },
+      {
+        "node_id": "Checkout",
+        "node_type": "service",
+        "metadata": {
+          "public_facing": true,
+          "image": "checkout:1.4"
+        }
+      },
+      {
+        "node_id": "Inventory",
+        "node_type": "service",
+        "metadata": {
+          "image": "inventory:1.1"
+        }
+      },
+      {
+        "node_id": "OrderQueue",
+        "node_type": "queue",
+        "metadata": {}
+      },
+      {
+        "node_id": "OrderWorker",
+        "node_type": "worker",
+        "metadata": {
+          "image": "order-worker:3.2"
+        }
+      },
+      {
+        "node_id": "OrdersDB",
+        "node_type": "database",
+        "metadata": {}
+      },
+      {
+        "node_id": "PaymentsAPI",
+        "node_type": "external_api",
+        "metadata": {}
+      },
+      {
+        "node_id": "Pricing",
+        "node_type": "service",
+        "metadata": {
+          "image": "pricing:0.9"
+        }
+      }
+    ],
+    "edges": [
+      {
+        "src": "Checkout",
+        "dst": "AuthGateway",
+        "edge_type": "authenticates_with"
+      },
+      {
+        "src": "Checkout",
+        "dst": "Cart",
+        "edge_type": "calls"
+      },
+      {
+        "src": "Checkout",
+        "dst": "Inventory",
+        "edge_type": "calls"
+      },
+      {
+        "src": "Checkout",
+        "dst": "OrderQueue",
+        "edge_type": "publishes_to"
+      },
+      {
+        "src": "Checkout",
+        "dst": "PaymentsAPI",
+        "edge_type": "calls"
+      },
+      {
+        "src": "Checkout",
+        "dst": "Pricing",
+        "edge_type": "calls"
+      },
+      {
+        "src": "OrderWorker",
+        "dst": "AuthGateway",
+        "edge_type": "authenticates_with"
+      },
+      {
+        "src": "OrderWorker",
+        "dst": "OrderQueue",
+        "edge_type": "consumes_from"
+      },
+      {
+        "src": "OrderWorker",
+        "dst": "OrdersDB",
+        "edge_type": "writes_to"
+      }
+    ]
+  }
+}

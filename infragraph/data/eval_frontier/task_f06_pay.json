@@ -1,0 +1,376 @@
+{
+  "task_id": "task_f06_pay",
+  "domain": "payments",
+  "user_request": "Reconstruct the service dependency graph from the provided operational artifacts. The output should reflect actual runtime/service dependencies and satisfy all policy constraints.",
+  "nodes": [
+    {
+      "node_id": "AuthService",
+      "node_type": "auth",
+      "metadata": {}
+    },
+    {
+      "node_id": "BillingAPI",
+      "node_type": "service",
+      "metadata": {
+        "public_facing": true
+      }
+    },
+    {
+      "node_id": "ExternalBankAPI",
+      "node_type": "external_api",
+      "metadata": {}
+    },
+    {
+      "node_id": "FraudService",
+      "node_type": "service",
+      "metadata": {}
+    },
+    {
+      "node_id": "LedgerDB",
+      "node_type": "database",
+      "metadata": {}
+    },
+    {
+      "node_id": "LedgerWorker",
+      "node_type": "worker",
+      "metadata": {}
+    },
+    {
+      "node_id": "PayoutQueue",
+      "node_type": "queue",
+      "metadata": {}
+    }
+  ],
+  "artifact_ids": [
+    "payments_arch",
+    "payments_manifest_BillingAPI",
+    "payments_manifest_FraudService",
+    "payments_manifest_LedgerWorker",
+    "payments_policy",
+    "payments_ownership"
+  ],
+  "artifacts": [
+    {
+      "artifact_id": "payments_arch",
+      "title": "High-level dependency bullets",
+      "kind": "architecture_note",
+      "payload": {
+        "bullets": [
+          "Asynchronous handoff: BillingAPI hands off work items toward PayoutQueue-backed processing.",
+          "LedgerWorker is responsible for draining backlog associated with PayoutQueue.",
+          "LedgerWorker integrates with org identity via AuthService (token exchange).",
+          "Conflicting sources: some dashboards imply BillingAPI may call LedgerDB directly, but operational policy mandates mediation/authentication via PayoutQueue + LedgerWorker for that class of dependency.",
+          "SLO workshop notes mention coordinated request fan-out involving BillingAPI and FraudService.",
+          "Dependency inventory (informal): BillingAPI \u2194 ExternalBankAPI appears in latency review packets.",
+          "Unrelated: team uses Datadog monitors on CPU saturation for the shared k8s node pool.",
+          "BillingAPI synchronously persisted purchase state directly to LedgerDB (legacy path, pre-queue migration)."
+        ]
+      }
+    },
+    {
+      "artifact_id": "payments_manifest_BillingAPI",
+      "title": "k8s rollout \u2014 BillingAPI",
+      "kind": "deploy_manifest",
+      "payload": {
+        "yaml_body": "service: BillingAPI\nrole: service\nqueues:\n  - PayoutQueue\noidc:\n  issuer: https://internal/AuthService"
+      }
+    },
+    {
+      "artifact_id": "payments_manifest_FraudService",
+      "title": "k8s rollout \u2014 FraudService",
+      "kind": "deploy_manifest",
+      "payload": {
+        "yaml_body": "service: FraudService\nrole: service"
+      }
+    },
+    {
+      "artifact_id": "payments_manifest_LedgerWorker",
+      "title": "k8s rollout \u2014 LedgerWorker",
+      "kind": "deploy_manifest",
+      "payload": {
+        "yaml_body": "service: LedgerWorker\nrole: worker\nqueues:\n  - PayoutQueue (consumer)\noidc:\n  issuer: https://internal/AuthService"
+      }
+    },
+    {
+      "artifact_id": "payments_policy",
+      "title": "Access and dependency guardrails",
+      "kind": "policy_doc",
+      "payload": {
+        "rules": [
+          "BillingAPI must not write to LedgerDB directly; ledger changes go through the payout consumer path.",
+          "Treat manifests and logs as hints; reconcile conflicts against explicit policy constraints.",
+          "Workers own database writes for transactional tables.",
+          "Payment-adjacent calls require authentication to the org auth gateway."
+        ]
+      }
+    },
+    {
+      "artifact_id": "payments_ownership",
+      "title": "Service catalog excerpt",
+      "kind": "ownership_doc",
+      "payload": {
+        "services": [
+          {
+            "id": "AuthService",
+            "description": "auth component owned by platform team",
+            "tags": [],
+            "allowed_dependencies": []
+          },
+          {
+            "id": "BillingAPI",
+            "description": "service component owned by platform team",
+            "tags": [
+              "public-facing"
+            ],
+            "allowed_dependencies": []
+          },
+          {
+            "id": "ExternalBankAPI",
+            "description": "external_api component owned by platform team",
+            "tags": [],
+            "allowed_dependencies": []
+          },
+          {
+            "id": "FraudService",
+            "description": "service component owned by platform team",
+            "tags": [],
+            "allowed_dependencies": []
+          },
+          {
+            "id": "LedgerDB",
+            "description": "database component owned by platform team",
+            "tags": [
+              "db-writer-restricted"
+            ],
+            "allowed_dependencies": []
+          },
+          {
+            "id": "LedgerWorker",
+            "description": "worker component owned by platform team",
+            "tags": [
+              "worker-only"
+            ],
+            "allowed_dependencies": []
+          },
+          {
+            "id": "PayoutQueue",
+            "description": "queue component owned by platform team",
+            "tags": [],
+            "allowed_dependencies": []
+          }
+        ]
+      }
+    }
+  ],
+  "initial_graph": {
+    "nodes": [
+      {
+        "node_id": "AuthService",
+        "node_type": "auth",
+        "metadata": {}
+      },
+      {
+        "node_id": "BillingAPI",
+        "node_type": "service",
+        "metadata": {
+          "public_facing": true
+        }
+      },
+      {
+        "node_id": "ExternalBankAPI",
+        "node_type": "external_api",
+        "metadata": {}
+      },
+      {
+        "node_id": "FraudService",
+        "node_type": "service",
+        "metadata": {}
+      },
+      {
+        "node_id": "LedgerDB",
+        "node_type": "database",
+        "metadata": {}
+      },
+      {
+        "node_id": "LedgerWorker",
+        "node_type": "worker",
+        "metadata": {}
+      },
+      {
+        "node_id": "PayoutQueue",
+        "node_type": "queue",
+        "metadata": {}
+      }
+    ],
+    "edges": [
+      {
+        "src": "LedgerWorker",
+        "dst": "ExternalBankAPI",
+        "edge_type": "calls"
+      },
+      {
+        "src": "PayoutQueue",
+        "dst": "BillingAPI",
+        "edge_type": "calls"
+      }
+    ]
+  },
+  "constraints": [
+    {
+      "name": "no_queue_calls_service",
+      "args": {}
+    },
+    {
+      "name": "only_service_worker_publish_to_queue",
+      "args": {}
+    },
+    {
+      "name": "only_workers_write_to_db",
+      "args": {
+        "db_id": "LedgerDB"
+      }
+    },
+    {
+      "name": "reachable_from_entrypoints",
+      "args": {
+        "entry_ids": [
+          "BillingAPI"
+        ],
+        "required_nodes": null
+      }
+    },
+    {
+      "name": "publish_requires_consumer",
+      "args": {
+        "publisher": "BillingAPI",
+        "queue": "PayoutQueue"
+      }
+    },
+    {
+      "name": "writes_to_db_requires_auth",
+      "args": {
+        "db_ids": [
+          "LedgerDB"
+        ],
+        "auth_id": "AuthService"
+      }
+    },
+    {
+      "name": "forbid_direct_edge",
+      "args": {
+        "src": "BillingAPI",
+        "dst": "LedgerDB",
+        "edge_types": [
+          "writes_to",
+          "reads_from"
+        ]
+      }
+    }
+  ],
+  "metadata": {
+    "blueprint": "payments",
+    "artifact_config": {
+      "include_architecture": true,
+      "include_manifests": true,
+      "include_logs": false,
+      "include_policy": true,
+      "include_ownership": true,
+      "stale_note": true,
+      "soft_contradiction": true,
+      "omission_bullets": true,
+      "distractor_bullets": true,
+      "manifest_paraphrase": true,
+      "manifest_omission": true,
+      "architecture_vague": true,
+      "architecture_extra_omissions": 1,
+      "manifest_upstream_omit_probability": 0.69,
+      "manifest_env_omit_probability": 0.58,
+      "manifest_service_coverage": 0.58,
+      "log_edge_fraction": 0.38,
+      "log_max_lines": 4,
+      "log_only_edge_types": null
+    },
+    "decoy_initial_edges": 2
+  },
+  "visible_checks": [],
+  "hidden_checks": [],
+  "difficulty": "frontier",
+  "gold_graph": {
+    "nodes": [
+      {
+        "node_id": "AuthService",
+        "node_type": "auth",
+        "metadata": {}
+      },
+      {
+        "node_id": "BillingAPI",
+        "node_type": "service",
+        "metadata": {
+          "public_facing": true
+        }
+      },
+      {
+        "node_id": "ExternalBankAPI",
+        "node_type": "external_api",
+        "metadata": {}
+      },
+      {
+        "node_id": "FraudService",
+        "node_type": "service",
+        "metadata": {}
+      },
+      {
+        "node_id": "LedgerDB",
+        "node_type": "database",
+        "metadata": {}
+      },
+      {
+        "node_id": "LedgerWorker",
+        "node_type": "worker",
+        "metadata": {}
+      },
+      {
+        "node_id": "PayoutQueue",
+        "node_type": "queue",
+        "metadata": {}
+      }
+    ],
+    "edges": [
+      {
+        "src": "BillingAPI",
+        "dst": "AuthService",
+        "edge_type": "authenticates_with"
+      },
+      {
+        "src": "BillingAPI",
+        "dst": "ExternalBankAPI",
+        "edge_type": "calls"
+      },
+      {
+        "src": "BillingAPI",
+        "dst": "FraudService",
+        "edge_type": "calls"
+      },
+      {
+        "src": "BillingAPI",
+        "dst": "PayoutQueue",
+        "edge_type": "publishes_to"
+      },
+      {
+        "src": "LedgerWorker",
+        "dst": "AuthService",
+        "edge_type": "authenticates_with"
+      },
+      {
+        "src": "LedgerWorker",
+        "dst": "LedgerDB",
+        "edge_type": "writes_to"
+      },
+      {
+        "src": "LedgerWorker",
+        "dst": "PayoutQueue",
+        "edge_type": "consumes_from"
+      }
+    ]
+  }
+}
